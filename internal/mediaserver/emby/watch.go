@@ -2,6 +2,7 @@ package emby
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/doxazo-net/watch-aware-preloader/internal/core"
 	"github.com/doxazo-net/watch-aware-preloader/internal/mediaserver/mbapi"
@@ -31,15 +32,29 @@ func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
 	return c.api.Libraries(ctx)
 }
 
+// userPath builds the path of a per-user route. userID is server-supplied, so
+// it is confined to a single path segment.
+func userPath(userID, route string) (string, error) {
+	seg, err := mbapi.PathSegment(userID)
+	if err != nil {
+		return "", fmt.Errorf("emby: user id: %w", err)
+	}
+	return "/Users/" + seg + route, nil
+}
+
 // Resume returns the user's in-progress items with their resume offsets.
 func (c *Client) Resume(ctx context.Context, userID string) ([]core.MediaItem, error) {
+	path, err := userPath(userID, "/Items/Resume")
+	if err != nil {
+		return nil, err
+	}
 	// Emby's /Items/Resume returns zero items unless MediaTypes=Video is set,
 	// which silently disabled the resume tier on real servers (verified against
 	// a live Emby: the same call returns 0 without this filter and the full
 	// in-progress list with it). RecentlyAdded avoids this via IncludeItemTypes.
 	q := mbapi.MediaFields()
 	q.Set("MediaTypes", "Video")
-	return c.api.Items(ctx, "/Users/"+userID+"/Items/Resume", q, userID)
+	return c.api.Items(ctx, path, q, userID)
 }
 
 // NextUp returns the next episode of each series the user is watching.
@@ -57,8 +72,12 @@ func (c *Client) EpisodeAfter(ctx context.Context, userID, seriesID, itemID stri
 
 // RecentlyAdded returns recently added items for the user.
 func (c *Client) RecentlyAdded(ctx context.Context, userID string) ([]core.MediaItem, error) {
+	path, err := userPath(userID, "/Items/Latest")
+	if err != nil {
+		return nil, err
+	}
 	// /Items/Latest returns a bare array, not an {Items:[]} envelope.
-	return c.api.ItemArray(ctx, "/Users/"+userID+"/Items/Latest", mbapi.LatestFields(), userID)
+	return c.api.ItemArray(ctx, path, mbapi.LatestFields(), userID)
 }
 
 // NowPlayingIDs returns the set of item IDs in active playback sessions.

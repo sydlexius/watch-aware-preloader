@@ -38,7 +38,7 @@ func runListSubcommand(name, cfgPath string) {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	client, err := newListClient(cfgPath)
 	if err != nil {
-		log.Error(name+" failed: client init", "err", err)
+		log.Error("subcommand failed: client init", "command", name, "err", err)
 		os.Exit(1)
 	}
 	ctx := context.Background()
@@ -57,7 +57,7 @@ func runListSubcommand(name, cfgPath string) {
 		err = lerr
 	}
 	if err != nil {
-		log.Error(name+" failed", "err", err)
+		log.Error("subcommand failed", "command", name, "err", err)
 		os.Exit(1)
 	}
 }

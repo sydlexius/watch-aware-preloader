@@ -286,3 +286,49 @@ func TestNowPlayingIDs(t *testing.T) {
 		t.Errorf("empty-id session should be skipped (no empty key), got %v", ids)
 	}
 }
+
+// TestUserIDStaysOnePathSegment guards the per-user routes against a
+// server-supplied user ID steering the request to a different route.
+func TestUserIDStaysOnePathSegment(t *testing.T) {
+	pathCh := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pathCh <- r.URL.EscapedPath()
+		body := `{"Items":[]}`
+		if strings.HasSuffix(r.URL.Path, "/Latest") {
+			body = `[]`
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "k", srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := map[string]func(string) error{
+		"/Items/Resume": func(id string) error { _, err := c.Resume(context.Background(), id); return err },
+		"/Items/Latest": func(id string) error { _, err := c.RecentlyAdded(context.Background(), id); return err },
+	}
+	for route, call := range routes {
+		for id, want := range map[string]string{
+			"0123456789abcdef0123456789abcdef": "0123456789abcdef0123456789abcdef",
+			"a%2Fb":                            "a%252Fb",
+			"a?b":                              "a%3Fb",
+			"a b":                              "a%20b", // a path escape, not a query escape ("+")
+		} {
+			if err := call(id); err != nil {
+				t.Errorf("%s: user id %q: %v", route, id, err)
+				continue
+			}
+			if got := <-pathCh; got != "/Users/"+want+route {
+				t.Errorf("user id %q: path = %q, want %q", id, got, "/Users/"+want+route)
+			}
+		}
+		for _, id := range []string{"", ".", "..", "../System", `..\System`} {
+			if err := call(id); err == nil {
+				t.Errorf("%s: user id %q accepted, sent %q", route, id, <-pathCh)
+			} else if len(pathCh) != 0 {
+				t.Errorf("%s: rejected user id %q still sent %q", route, id, <-pathCh)
+			}
+		}
+	}
+}
