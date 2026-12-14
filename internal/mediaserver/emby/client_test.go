@@ -48,23 +48,36 @@ func TestGetBuildsRequestPathSafely(t *testing.T) {
 }
 
 func TestGetPathCannotEscapeHost(t *testing.T) {
-	// A server-supplied path element with traversal / host-injection attempts must
-	// still reach the configured host, never another (JoinPath cleans the path).
-	hostCh := make(chan string, 1)
+	// Get is called directly, below the ID checks, so this covers JoinPath itself:
+	// a raw path with traversal or host-injection attempts must be cleaned and
+	// still reach the configured host, never another.
+	type req struct{ host, path string }
+	reqCh := make(chan req, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hostCh <- r.Host
-		_, _ = w.Write([]byte(`{"Items":[]}`))
+		reqCh <- req{host: r.Host, path: r.URL.Path}
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
 	c, err := New(srv.URL, "k", srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Resume(context.Background(), "../../@evil.com/x"); err != nil {
-		t.Fatal(err)
-	}
-	if got := <-hostCh; got != srv.Listener.Addr().String() {
-		t.Errorf("request reached host %q, want %q (path must not escape host)", got, srv.Listener.Addr().String())
+	for raw, want := range map[string]string{
+		"/Users/../../@evil.com/x": "/@evil.com/x",
+		// Plain concatenation would turn the configured host into userinfo here.
+		"@127.0.0.1:1/x": "/@127.0.0.1:1/x",
+	} {
+		if err := c.api.Get(context.Background(), raw, nil, nil); err != nil {
+			t.Errorf("path %q: %v", raw, err)
+			continue
+		}
+		got := <-reqCh
+		if got.host != srv.Listener.Addr().String() {
+			t.Errorf("path %q: reached host %q, want %q", raw, got.host, srv.Listener.Addr())
+		}
+		if got.path != want {
+			t.Errorf("path %q: sent %q, want %q", raw, got.path, want)
+		}
 	}
 }
 

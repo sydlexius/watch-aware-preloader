@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -133,9 +134,15 @@ func TestEpisodeAfterRequest(t *testing.T) {
 
 func TestEpisodeAfterRejectsUnsafeSeriesID(t *testing.T) {
 	c, ch := episodeServer(t, items())
-	for _, id := range []string{"", ".", "..", "a/b", `a\b`, "a?b", "a#b"} {
-		if _, _, err := c.EpisodeAfter(context.Background(), "UserId", "u1", id, "e3"); err == nil {
+	for _, id := range []string{"", ".", "..", "a/b", `a\b`, "a%2Fb", "%2e%2e"} {
+		_, _, err := c.EpisodeAfter(context.Background(), "UserId", "u1", id, "e3")
+		if err == nil {
 			t.Errorf("series id %q accepted", id)
+			continue
+		}
+		// The message must say which server and which value were at fault.
+		if msg := err.Error(); !strings.Contains(msg, "test: series id") || !strings.Contains(msg, strconv.Quote(id)) {
+			t.Errorf("series id %q: error %q does not name the vendor and the id", id, msg)
 		}
 	}
 	if len(ch) != 0 {
@@ -154,5 +161,19 @@ func TestEpisodeAfterPropagatesHTTPError(t *testing.T) {
 	}
 	if _, ok, err := c.EpisodeAfter(context.Background(), "UserId", "u1", "s1", "e3"); err == nil || ok {
 		t.Errorf("got (ok=%v, err=%v), want an error", ok, err)
+	}
+}
+
+func TestEpisodeAfterEscapesSeriesID(t *testing.T) {
+	// "?" and "#" must not end the path.
+	c, ch := episodeServer(t, items())
+	for id, want := range map[string]string{"a?b": "a%3Fb", "a#b": "a%23b"} {
+		if _, _, err := c.EpisodeAfter(context.Background(), "UserId", "u1", id, "e3"); err != nil {
+			t.Errorf("series id %q: %v", id, err)
+			continue
+		}
+		if got := (<-ch).url.EscapedPath(); got != "/Shows/"+want+"/Episodes" {
+			t.Errorf("series id %q: escaped path = %q, want /Shows/%s/Episodes", id, got, want)
+		}
 	}
 }

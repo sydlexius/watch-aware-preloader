@@ -3,7 +3,6 @@ package mbapi
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/doxazo-net/watch-aware-preloader/internal/core"
 )
@@ -32,11 +31,9 @@ import (
 // userKey is the vendor's spelling of the user query parameter (Emby UserId,
 // Jellyfin userId); the server needs the user to resolve per-user data.
 func (c *Client) EpisodeAfter(ctx context.Context, userKey, userID, seriesID, itemID string) (core.MediaItem, bool, error) {
-	// seriesID comes from the server and becomes a path segment. JoinPath keeps
-	// it on the configured host regardless, but a separator or dot-segment would
-	// still steer the request to a different route on that host, so refuse it.
-	if seriesID == "" || seriesID == "." || seriesID == ".." || strings.ContainsAny(seriesID, `/\?#`) {
-		return core.MediaItem{}, false, fmt.Errorf("%s: invalid series id %q", c.vendor, seriesID)
+	series, err := PathSegment(seriesID)
+	if err != nil {
+		return core.MediaItem{}, false, fmt.Errorf("%s: series id: %w", c.vendor, err)
 	}
 	q := MediaFields()
 	q.Set(userKey, userID)
@@ -47,7 +44,7 @@ func (c *Client) EpisodeAfter(ctx context.Context, userKey, userID, seriesID, it
 	var resp struct {
 		Items []Item `json:"Items"`
 	}
-	if err := c.Get(ctx, "/Shows/"+seriesID+"/Episodes", q, &resp); err != nil {
+	if err := c.Get(ctx, "/Shows/"+series+"/Episodes", q, &resp); err != nil {
 		return core.MediaItem{}, false, err
 	}
 	for i, it := range resp.Items {

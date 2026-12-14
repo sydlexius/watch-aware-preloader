@@ -94,12 +94,30 @@ func New(vendor, baseURL string, auth Authenticator, httpClient *http.Client) (*
 	return &Client{vendor: vendor, base: base, auth: auth, httpClient: &hc}, nil
 }
 
+// PathSegment escapes id for use as exactly one segment of a Get path. IDs come
+// from the server, and JoinPath resolves dot-segments and reads its argument as
+// already percent-encoded, so a raw id could steer a request to a different
+// route on the configured host. Escaping handles everything except what is
+// refused here: an empty id would drop the segment, "." and ".." are left as
+// they are by escaping, and an escaped "/" or "\" stops being confined once a
+// reverse proxy decodes and normalizes the path before forwarding it. A "%" is
+// refused for the same reason: "%2F" or "%2e%2e" in an id would survive one
+// decode as an encoded separator or dot-segment and take effect at the next.
+func PathSegment(id string) (string, error) {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\%`) {
+		return "", fmt.Errorf("invalid path segment %q", id)
+	}
+	return url.PathEscape(id), nil
+}
+
 // Get issues an authenticated GET for path (joined to the validated base) and
-// decodes a 200 response into out. A nil out skips decoding.
+// decodes a 200 response into out. A nil out skips decoding. path is in
+// percent-encoded form: any part that is not a constant must go through
+// PathSegment.
 func (c *Client) Get(ctx context.Context, path string, query url.Values, out any) error {
 	// JoinPath joins and cleans the path against the validated base, so a path
 	// element can never redirect the request to another host.
-	u := c.base.JoinPath(path)
+	u := c.base.JoinPath(path) //nolint:gosec // G125: callers pass constant routes; every server-supplied ID in one goes through PathSegment
 	if len(query) > 0 {
 		u.RawQuery = query.Encode()
 	}
