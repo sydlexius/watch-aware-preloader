@@ -311,7 +311,6 @@ func TestUserIDStaysOnePathSegment(t *testing.T) {
 	for route, call := range routes {
 		for id, want := range map[string]string{
 			"0123456789abcdef0123456789abcdef": "0123456789abcdef0123456789abcdef",
-			"a%2Fb":                            "a%252Fb",
 			"a?b":                              "a%3Fb",
 			"a b":                              "a%20b", // a path escape, not a query escape ("+")
 		} {
@@ -323,7 +322,7 @@ func TestUserIDStaysOnePathSegment(t *testing.T) {
 				t.Errorf("user id %q: path = %q, want %q", id, got, "/Users/"+want+route)
 			}
 		}
-		for _, id := range []string{"", ".", "..", "../System", `..\System`} {
+		for _, id := range []string{"", ".", "..", "../System", `..\System`, "a%2F..%2FSystem", "%2e%2e"} {
 			if err := call(id); err == nil {
 				t.Errorf("%s: user id %q accepted, sent %q", route, id, <-pathCh)
 			} else if len(pathCh) != 0 {

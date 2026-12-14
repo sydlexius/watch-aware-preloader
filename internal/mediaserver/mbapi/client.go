@@ -100,9 +100,11 @@ func New(vendor, baseURL string, auth Authenticator, httpClient *http.Client) (*
 // route on the configured host. Escaping handles everything except what is
 // refused here: an empty id would drop the segment, "." and ".." are left as
 // they are by escaping, and an escaped "/" or "\" stops being confined once a
-// reverse proxy decodes and normalizes the path before forwarding it.
+// reverse proxy decodes and normalizes the path before forwarding it. A "%" is
+// refused for the same reason: "%2F" or "%2e%2e" in an id would survive one
+// decode as an encoded separator or dot-segment and take effect at the next.
 func PathSegment(id string) (string, error) {
-	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\%`) {
 		return "", fmt.Errorf("invalid path segment %q", id)
 	}
 	return url.PathEscape(id), nil

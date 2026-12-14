@@ -134,7 +134,7 @@ func TestEpisodeAfterRequest(t *testing.T) {
 
 func TestEpisodeAfterRejectsUnsafeSeriesID(t *testing.T) {
 	c, ch := episodeServer(t, items())
-	for _, id := range []string{"", ".", "..", "a/b", `a\b`} {
+	for _, id := range []string{"", ".", "..", "a/b", `a\b`, "a%2Fb", "%2e%2e"} {
 		_, _, err := c.EpisodeAfter(context.Background(), "UserId", "u1", id, "e3")
 		if err == nil {
 			t.Errorf("series id %q accepted", id)
@@ -165,10 +165,9 @@ func TestEpisodeAfterPropagatesHTTPError(t *testing.T) {
 }
 
 func TestEpisodeAfterEscapesSeriesID(t *testing.T) {
-	// The path is joined in percent-encoded form, so an unescaped "%2F" in an ID
-	// would reach the server as a separator. "?" and "#" must not end the path.
+	// "?" and "#" must not end the path.
 	c, ch := episodeServer(t, items())
-	for id, want := range map[string]string{"a%2Fb": "a%252Fb", "a?b": "a%3Fb", "a#b": "a%23b"} {
+	for id, want := range map[string]string{"a?b": "a%3Fb", "a#b": "a%23b"} {
 		if _, _, err := c.EpisodeAfter(context.Background(), "UserId", "u1", id, "e3"); err != nil {
 			t.Errorf("series id %q: %v", id, err)
 			continue
